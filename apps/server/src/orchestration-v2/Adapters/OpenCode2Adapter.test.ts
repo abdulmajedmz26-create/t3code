@@ -5606,13 +5606,18 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
     }),
   );
 
-  it.effect("keeps a turn through an announced wait past the retry budget and a recovery", () =>
+  it.effect("keeps a turn through an announced wait that ends past the retry budget", () =>
     Effect.gen(function* () {
       const error = { type: "provider.rate-limit", message: "Rate limit exceeded.", status: 429 };
       const tickMs = 30_000;
       const budgetTicks = PROVIDER_RETRY_BUDGET_MS / tickMs;
-      // The announced wait, then all but the last tick of the budget its attempt gets.
-      const waiting = Array.from({ length: 2 * budgetTicks - 1 }, (_, index) => `wait ${index}`);
+      // Shorter than the budget, but an earlier retry already spent part of it.
+      const announcedTicks = budgetTicks - 1;
+      // One tick of backoff, the announced wait, then all but the last tick of its attempt's budget.
+      const waiting = Array.from(
+        { length: announcedTicks + budgetTicks },
+        (_, index) => `wait ${index}`,
+      );
       const quiet = Array.from({ length: budgetTicks + 1 }, (_, index) => `quiet ${index}`);
       const gate = makeProviderReplayGate([...waiting, "recovered", ...quiet, "done"]);
       const heartbeats = (labels: ReadonlyArray<string>) =>
@@ -5621,8 +5626,10 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         [
           ...promptSeq(),
           execStart(),
-          retryEv(2, PROVIDER_RETRY_BUDGET_MS, error),
-          ...heartbeats(waiting),
+          retryEv(2, tickMs, error),
+          ...heartbeats(waiting.slice(0, 1)),
+          retryEv(3, announcedTicks * tickMs, error),
+          ...heartbeats(waiting.slice(1)),
           ev(
             "session.text.started",
             { sessionID: SESSION, assistantMessageID: ASSISTANT, ordinal: 0 },
