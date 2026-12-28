@@ -740,6 +740,8 @@ const RECONNECT_ATTEMPTS = 5;
 const RECONNECT_DELAY = "2 seconds";
 const RECONCILE_TIMEOUT = "15 seconds";
 const RECONNECT_WAIT = "30 seconds";
+/** OpenCode's own retry waits stay within this; only a provider's Retry-After asks for longer. */
+const OPENCODE_MAX_BACKOFF_MS = 30_000;
 const RECOVERY_BACKOFF = Schedule.exponential(RECONNECT_DELAY).pipe(
   Schedule.modifyDelay(({ duration }) =>
     Effect.succeed(Duration.min(duration, Duration.seconds(30))),
@@ -1961,10 +1963,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           retryable: true,
         }),
         startedAt,
-        // A wait the provider announced that alone outlasts the budget, such as a usage limit's
-        // reset, is not a failing provider: the attempt after it gets the budget instead.
+        // A wait the provider announced, such as a usage limit's reset, is not a failing
+        // provider: the attempt after it gets the budget instead.
         deadline:
-          retryDelayMs >= PROVIDER_RETRY_BUDGET_MS
+          retryDelayMs > OPENCODE_MAX_BACKOFF_MS
             ? DateTime.toEpochMillis(now) + retryDelayMs + PROVIDER_RETRY_BUDGET_MS
             : (previous?.deadline ?? DateTime.toEpochMillis(now) + PROVIDER_RETRY_BUDGET_MS),
       };
